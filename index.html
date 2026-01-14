@@ -1,0 +1,685 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Restricción Vehicular Oruro</title>
+    
+    <!-- Leaflet CSS (Mapas) -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <!-- Tailwind CSS (Estilos rápidos) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Iconos -->
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+
+    <style>
+        /* Personalización Rojo Carmesí Oruro */
+        :root {
+            --oruro-red: #9e1b32;
+        }
+        .bg-oruro { background-color: var(--oruro-red); }
+        .text-oruro { color: var(--oruro-red); }
+        .border-oruro { border-color: var(--oruro-red); }
+        
+        body {
+            font-family: 'Segoe UI', system-ui, sans-serif;
+            background-color: #f3f4f6;
+        }
+        
+        #map {
+            height: 350px;
+            width: 100%;
+            z-index: 1;
+            border-radius: 0.5rem;
+            cursor: default;
+        }
+
+        /* Animación para instrucciones */
+        @keyframes pulse-text {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.6; }
+        }
+        .animate-pulse-text {
+            animation: pulse-text 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+        }
+        
+        /* Animación de pulso para el marcador de usuario */
+        .user-location-pulse {
+            display: block;
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            background: #2563eb;
+            border: 2px solid white;
+            box-shadow: 0 0 0 rgba(37, 99, 235, 0.4);
+            animation: pulse-blue 2s infinite;
+        }
+        @keyframes pulse-blue {
+            0% {
+                transform: scale(0.95);
+                box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.7);
+            }
+            70% {
+                transform: scale(1);
+                box-shadow: 0 0 0 10px rgba(37, 99, 235, 0);
+            }
+            100% {
+                transform: scale(0.95);
+                box-shadow: 0 0 0 0 rgba(37, 99, 235, 0);
+            }
+        }
+    </style>
+</head>
+<body class="flex flex-col min-h-screen">
+
+    <!-- Encabezado -->
+    <header class="bg-oruro text-white p-4 shadow-lg sticky top-0 z-50">
+        <div class="container mx-auto flex justify-between items-center">
+            <div class="flex items-center gap-3">
+                <i class="fas fa-car-side text-2xl"></i>
+                <div>
+                    <h1 class="font-bold text-lg leading-tight">Restricción Vehicular</h1>
+                    <p class="text-xs opacity-90">Municipio de Oruro</p>
+                </div>
+            </div>
+            <div class="text-right text-xs">
+                <p id="headerDate" class="font-semibold"></p>
+            </div>
+        </div>
+    </header>
+
+    <!-- Contenido Principal -->
+    <main class="container mx-auto p-4 flex-grow flex flex-col gap-4 max-w-md">
+
+        <!-- Tarjeta de Consulta -->
+        <div class="bg-white rounded-xl shadow-md p-5 border-t-4 border-oruro">
+            <h2 class="text-gray-700 font-bold mb-4 text-center">Consulta tu Placa</h2>
+            
+            <div class="flex flex-col gap-4">
+                <!-- Selección de día -->
+                <div>
+                    <label class="block text-sm text-gray-500 mb-1">Día de la semana</label>
+                    <select id="daySelect" class="w-full p-3 border border-gray-300 rounded-lg bg-gray-50 focus:outline-none focus:ring-2 focus:ring-red-800">
+                        <!-- Se llena con JS -->
+                    </select>
+                </div>
+
+                <!-- Input de Placa -->
+                <div>
+                    <label class="block text-sm text-gray-500 mb-1">Último dígito de la placa</label>
+                    <div class="flex gap-2">
+                        <input type="number" id="plateInput" placeholder="Ej: 5" 
+                               class="w-full p-3 text-center text-xl font-bold border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-800"
+                               oninput="validateInput(this)">
+                        <button onclick="checkRestriction()" class="bg-oruro hover:bg-red-900 text-white font-bold py-3 px-6 rounded-lg transition-colors shadow-sm">
+                            <i class="fas fa-search"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Resultado -->
+            <div id="resultBox" class="hidden mt-6 p-4 rounded-lg text-center transition-all duration-300 transform scale-95">
+                <div id="iconContainer" class="text-4xl mb-2"></div>
+                <h3 id="resultTitle" class="text-xl font-bold mb-1"></h3>
+                <p id="resultDesc" class="text-sm opacity-90"></p>
+            </div>
+        </div>
+
+        <!-- Mapa con Herramientas de Dibujo -->
+        <div class="bg-white rounded-xl shadow-md p-4">
+            <div class="flex justify-between items-center mb-2">
+                <h3 class="font-bold text-gray-700 flex items-center gap-2">
+                    <i class="fas fa-map-marked-alt text-oruro"></i> Área Restringida
+                </h3>
+                <!-- Botones para alternar vista -->
+                <div class="flex bg-gray-100 rounded-lg p-1 gap-1">
+                    <button onclick="switchView('map')" id="btnViewMap" class="text-xs px-2 py-1 rounded bg-white shadow-sm font-semibold text-gray-800 transition-all">Mapa</button>
+                    <button onclick="switchView('image')" id="btnViewImage" class="text-xs px-2 py-1 rounded text-gray-500 hover:text-gray-800 transition-all">Imagen</button>
+                </div>
+            </div>
+
+            <!-- Contenedor del Mapa Interactivo -->
+            <div id="interactiveMapContainer">
+                <!-- Barra de Herramientas Principal -->
+                <div class="flex flex-wrap gap-2 mb-2 p-2 bg-gray-50 rounded-lg border border-gray-200">
+                    <button onclick="locateUser()" id="btnLocate" class="flex-1 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold py-2 px-3 rounded flex items-center justify-center gap-1 transition-colors shadow-sm">
+                        <i class="fas fa-crosshairs"></i> Ubicarme
+                    </button>
+                    <button onclick="startDrawing()" id="btnDraw" class="flex-1 bg-gray-700 hover:bg-gray-800 text-white text-xs font-bold py-2 px-3 rounded flex items-center justify-center gap-1 transition-colors">
+                        <i class="fas fa-pencil-alt"></i> Dibujar
+                    </button>
+                    <button onclick="finishDrawing()" id="btnFinish" class="hidden flex-1 bg-green-600 hover:bg-green-700 text-white text-xs font-bold py-2 px-3 rounded flex items-center justify-center gap-1 transition-colors animate-pulse">
+                        <i class="fas fa-check"></i> Terminar
+                    </button>
+                    <button onclick="restoreOfficialZone()" id="btnReset" class="bg-blue-100 hover:bg-blue-200 text-blue-800 text-xs font-bold py-2 px-3 rounded flex items-center justify-center gap-1 transition-colors" title="Restaurar Zona Oficial">
+                        <i class="fas fa-history"></i> Restaurar
+                    </button>
+                </div>
+
+                <!-- Barra de Respaldo Permanente -->
+                <div id="backupControls" class="flex justify-between items-center mb-3 px-1 border-b border-gray-100 pb-2">
+                    <span class="text-[10px] uppercase font-bold text-gray-400 tracking-wider">Gestión</span>
+                    <div class="flex gap-2">
+                        <!-- Botón para ver el código del polígono actual -->
+                        <button onclick="showPolygonCode()" class="text-xs bg-gray-700 hover:bg-gray-800 text-white px-2 py-1 rounded border border-gray-600 transition-colors flex items-center gap-1" title="Ver código para insertar en el archivo">
+                            <i class="fas fa-code"></i> Copiar Coordenadas
+                        </button>
+                        <button onclick="exportZone()" class="text-xs bg-gray-100 hover:bg-gray-200 text-gray-600 px-2 py-1 rounded border border-gray-300 transition-colors flex items-center gap-1" title="Guardar archivo .json">
+                            <i class="fas fa-download"></i>
+                        </button>
+                        <button onclick="document.getElementById('fileInput').click()" class="text-xs bg-gray-100 hover:bg-gray-200 text-gray-600 px-2 py-1 rounded border border-gray-300 transition-colors flex items-center gap-1" title="Cargar archivo .json">
+                            <i class="fas fa-upload"></i>
+                        </button>
+                    </div>
+                    <input type="file" id="fileInput" accept=".json" class="hidden" onchange="importZone(this)">
+                </div>
+
+                <!-- Instrucciones de dibujo dinámicas -->
+                <div id="drawInstructions" class="hidden mb-2 text-xs text-center text-oruro font-semibold animate-pulse-text">
+                    <i class="fas fa-hand-pointer"></i> Toca el mapa para agregar los puntos límite.
+                </div>
+
+                <div id="map"></div>
+                
+                <div class="flex justify-between items-center mt-2">
+                    <p id="zoneStatus" class="text-xs text-gray-500 italic">...</p>
+                    <span id="zoneBadge" class="text-xs bg-gray-100 text-gray-600 px-2 py-1 rounded font-semibold">Cargando...</span>
+                </div>
+            </div>
+
+            <!-- Contenedor de la Imagen Estática -->
+            <div id="staticImageContainer" class="hidden">
+                <div class="border-2 border-dashed border-gray-300 rounded-lg p-2 bg-gray-50 flex flex-col items-center justify-center min-h-[350px]">
+                    <img src="https://via.placeholder.com/600x400/9e1b32/ffffff?text=Aqui+va+la+Imagen+del+Mapa+Oficial" 
+                         alt="Croquis de Restricción" 
+                         class="w-full h-auto rounded shadow-sm object-contain max-h-[400px]">
+                    <p class="text-xs text-gray-500 mt-2 text-center">Croquis oficial de referencia.</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Información -->
+        <div class="bg-blue-50 rounded-xl p-4 text-sm text-blue-800 border border-blue-200">
+            <h4 class="font-bold mb-1"><i class="fas fa-info-circle"></i> Límites Oficiales</h4>
+            <ul class="list-disc list-inside text-xs opacity-90">
+                <li>Norte: Calle Herrera</li>
+                <li>Sur: Calle Sucre</li>
+                <li>Este: Calle Pagador</li>
+                <li>Oeste: Calle Washington</li>
+            </ul>
+        </div>
+
+    </main>
+
+    <footer class="bg-gray-800 text-gray-400 py-6 text-center text-xs mt-4">
+        <p>Aplicación prototipo para Oruro.</p>
+        <p>&copy; 2024</p>
+    </footer>
+
+    <!-- Scripts -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        // =========================================================================
+        // 1. CONFIGURACIÓN Y DATOS FIJOS
+        // =========================================================================
+        
+        // Coordenadas centrales de Oruro (Plaza 10 de Febrero)
+        const ORURO_CENTER = [-17.9663, -67.1118];
+        const STORAGE_KEY = 'oruro_restriction_zone_v1'; 
+
+        // Coordenadas del Polígono Oficial (Limpiado y corregido)
+        const COORDENADAS_OFICIALES = [
+            [-17.965137015143558, -67.10904389619829],
+            [-17.965101295032852, -67.1097305417061],
+            [-17.965060472040328, -67.11061567068101],
+            [-17.96507067778933, -67.11134523153306],
+            [-17.965121706525565, -67.1119460463524],
+            [-17.96518294098958, -67.11249858140947],
+            [-17.965137015143558, -67.11258441209795],
+            [-17.964856356936266, -67.1127560734749],
+            [-17.964728784876517, -67.11278825998308],
+            [-17.96405009997029, -67.11276143789293],
+            [-17.964116437707634, -67.11333006620409],
+            [-17.9648920770965, -67.11352854967119],
+            [-17.96490738573438, -67.11415618658067],
+            [-17.964963517395304, -67.11450487375261],
+            [-17.96538705571639, -67.11468189954759],
+            [-17.9662392321537, -67.11498230695726],
+            [-17.967065890399194, -67.1152773499489],
+            [-17.96790785315491, -67.11556166410448],
+            [-17.96879573680514, -67.11580306291582],
+            [-17.969637691316933, -67.1160873770714],
+            [-17.970428614627195, -67.11639851331712],
+            [-17.970688853135666, -67.11552411317827],
+            [-17.970928680441233, -67.11469262838365],
+            [-17.971188918213, -67.11382895708086],
+            [-17.97144915560134, -67.11292237043382],
+            [-17.971668571140672, -67.11207479238512],
+            [-17.971992591264254, -67.11083829402925],
+            [-17.97117616146841, -67.11064517498018],
+            [-17.97030870067565, -67.11038768291475],
+            [-17.969655550914627, -67.1102160215378],
+            [-17.96881869925413, -67.10996925830842],
+            [-17.967851722429362, -67.1097305417061],
+            [-17.967045479131055, -67.10954815149309],
+            [-17.966167792370683, -67.10930675268175],
+            [-17.965116603652604, -67.10905462503435]
+        ];
+
+        const RESTRICTION_RULES = {
+            1: [1, 2], 2: [3, 4], 3: [5, 6], 4: [7, 8], 5: [9, 0], 6: [], 0: []
+        };
+
+        const DAY_NAMES = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
+
+        // Variables Globales
+        let map;
+        let currentPolygon = null; 
+        let userMarker = null; // Para guardar la ubicación del usuario
+        
+        // Variables de Dibujo
+        let isDrawing = false;
+        let drawPoints = [];       
+        let drawMarkers = [];      
+        let tempLine = null;       
+
+        // =========================================================================
+        // 2. INICIALIZACIÓN
+        // =========================================================================
+
+        document.addEventListener('DOMContentLoaded', () => {
+            initDate();
+            initMap();
+        });
+
+        function initDate() {
+            const today = new Date();
+            const dayIndex = today.getDay();
+            const options = { weekday: 'long', day: 'numeric', month: 'long' };
+            document.getElementById('headerDate').textContent = today.toLocaleDateString('es-ES', options);
+            const select = document.getElementById('daySelect');
+            DAY_NAMES.forEach((name, index) => {
+                const option = document.createElement('option');
+                option.value = index;
+                option.text = index === dayIndex ? `Hoy (${name})` : name;
+                option.selected = index === dayIndex;
+                select.appendChild(option);
+            });
+        }
+
+        function validateInput(input) {
+            if (input.value.length > 1) input.value = input.value.slice(0, 1);
+            if (input.value === "") document.getElementById('resultBox').classList.add('hidden');
+        }
+
+        // =========================================================================
+        // 3. LÓGICA DEL MAPA
+        // =========================================================================
+
+        function initMap() {
+            map = L.map('map').setView(ORURO_CENTER, 15);
+
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                attribution: '&copy; OpenStreetMap'
+            }).addTo(map);
+
+            loadSavedOrDefaultPolygon();
+            map.on('click', onMapClick);
+
+            // FIX: Forzar redibujado para asegurar que se centre bien al cargar
+            setTimeout(() => {
+                map.invalidateSize();
+            }, 200);
+        }
+
+        function switchView(view) {
+            const mapContainer = document.getElementById('interactiveMapContainer');
+            const imgContainer = document.getElementById('staticImageContainer');
+            const btnMap = document.getElementById('btnViewMap');
+            const btnImg = document.getElementById('btnViewImage');
+
+            if (view === 'map') {
+                mapContainer.classList.remove('hidden');
+                imgContainer.classList.add('hidden');
+                btnMap.className = "text-xs px-2 py-1 rounded bg-white shadow-sm font-semibold text-gray-800 transition-all";
+                btnImg.className = "text-xs px-2 py-1 rounded text-gray-500 hover:text-gray-800 transition-all";
+                setTimeout(() => { map.invalidateSize(); }, 100);
+            } else {
+                mapContainer.classList.add('hidden');
+                imgContainer.classList.remove('hidden');
+                btnImg.className = "text-xs px-2 py-1 rounded bg-white shadow-sm font-semibold text-gray-800 transition-all";
+                btnMap.className = "text-xs px-2 py-1 rounded text-gray-500 hover:text-gray-800 transition-all";
+            }
+        }
+
+        function loadSavedOrDefaultPolygon() {
+            const savedData = localStorage.getItem(STORAGE_KEY);
+            if (savedData) {
+                try {
+                    const points = JSON.parse(savedData);
+                    if (Array.isArray(points) && points.length >= 3) {
+                        createFinalPolygon(points, "Zona PERSONALIZADA activa");
+                        updateBadge(true);
+                        return;
+                    }
+                } catch (e) {
+                    console.error("Error cargando zona:", e);
+                }
+            }
+            loadDefaultPolygon();
+        }
+
+        function loadDefaultPolygon() {
+            createFinalPolygon(COORDENADAS_OFICIALES, "Zona OFICIAL activa");
+            updateBadge(false);
+        }
+
+        function updateBadge(isCustom) {
+            const badge = document.getElementById('zoneBadge');
+            if (isCustom) {
+                badge.textContent = "Zona Personalizada";
+                badge.className = "text-xs bg-yellow-100 text-yellow-800 px-2 py-1 rounded font-semibold border border-yellow-200";
+            } else {
+                badge.textContent = "Zona Oficial";
+                badge.className = "text-xs bg-blue-100 text-blue-800 px-2 py-1 rounded font-semibold border border-blue-200";
+            }
+        }
+
+        // =========================================================================
+        // 4. UBICACIÓN GPS Y GESTIÓN
+        // =========================================================================
+        
+        // Algoritmo Ray-Casting para detectar si un punto está en un polígono
+        function isPointInPolygon(lat, lng, polygonPoints) {
+            let x = lat, y = lng;
+            let inside = false;
+            for (let i = 0, j = polygonPoints.length - 1; i < polygonPoints.length; j = i++) {
+                let xi = polygonPoints[i].lat, yi = polygonPoints[i].lng;
+                let xj = polygonPoints[j].lat, yj = polygonPoints[j].lng;
+                
+                let intersect = ((yi > y) != (yj > y))
+                    && (x < (xj - xi) * (y - yi) / (yj - yi) + xi);
+                if (intersect) inside = !inside;
+            }
+            return inside;
+        }
+
+        function locateUser() {
+            const statusText = document.getElementById('zoneStatus');
+            statusText.textContent = "Buscando tu ubicación...";
+
+            if (!navigator.geolocation) {
+                alert("Tu navegador no soporta geolocalización.");
+                return;
+            }
+
+            navigator.geolocation.getCurrentPosition(
+                (position) => {
+                    const lat = position.coords.latitude;
+                    const lng = position.coords.longitude;
+                    const userLatLng = [lat, lng];
+
+                    // 1. Añadir/Actualizar marcador
+                    if (userMarker) {
+                        map.removeLayer(userMarker);
+                    }
+
+                    // Crear icono pulsante personalizado CSS
+                    const pulseIcon = L.divIcon({
+                        className: 'user-location-pulse',
+                        iconSize: [14, 14],
+                        iconAnchor: [7, 7]
+                    });
+
+                    userMarker = L.marker(userLatLng, { icon: pulseIcon }).addTo(map);
+                    userMarker.bindPopup("Estás aquí").openPopup();
+
+                    // 2. Centrar mapa
+                    map.setView(userLatLng, 16);
+
+                    // 3. Verificar si está dentro de la zona
+                    if (currentPolygon) {
+                        const polyPoints = currentPolygon.getLatLngs()[0]; // Obtener puntos del polígono activo
+                        const isInside = isPointInPolygon(lat, lng, polyPoints);
+                        
+                        if (isInside) {
+                            statusText.innerHTML = "<span class='text-red-600 font-bold'>⚠️ Estás DENTRO de la zona de restricción.</span>";
+                            userMarker.setPopupContent("<b>⚠️ DENTRO DE ZONA</b><br>Verifica tu placa.").openPopup();
+                        } else {
+                            statusText.innerHTML = "<span class='text-green-600 font-bold'>✅ Estás FUERA de la zona de restricción.</span>";
+                            userMarker.setPopupContent("<b>✅ FUERA DE ZONA</b><br>Circulación libre.").openPopup();
+                        }
+                    }
+                },
+                (error) => {
+                    console.error("Error GPS:", error);
+                    let msg = "Error al obtener ubicación.";
+                    if (error.code === 1) msg = "Permiso de ubicación denegado. Actívalo en tu navegador.";
+                    else if (error.code === 2) msg = "Ubicación no disponible.";
+                    else if (error.code === 3) msg = "Tiempo de espera agotado.";
+                    alert(msg);
+                    statusText.textContent = msg;
+                },
+                { enableHighAccuracy: true }
+            );
+        }
+
+        function getActivePolygonPoints() {
+            if (currentPolygon) {
+                return currentPolygon.getLatLngs()[0];
+            }
+            return null;
+        }
+
+        function showPolygonCode() {
+            const points = getActivePolygonPoints();
+            if (!points) {
+                alert("No hay polígono activo.");
+                return;
+            }
+            const jsonString = JSON.stringify(points.map(p => [p.lat, p.lng]), null, 4);
+            const codeString = `const COORDENADAS_OFICIALES = ${jsonString};`;
+            
+            navigator.clipboard.writeText(codeString).then(() => {
+                alert("¡Código copiado!\n\nReemplaza la variable 'COORDENADAS_OFICIALES' al inicio del script con lo que acabas de copiar para hacer esta zona permanente.");
+            }).catch(err => {
+                prompt("Copia este código y reemplaza la variable 'COORDENADAS_OFICIALES' en el archivo:", codeString);
+            });
+        }
+
+        function exportZone() {
+            const points = getActivePolygonPoints();
+            if (!points) {
+                alert("No hay datos de zona para guardar.");
+                return;
+            }
+            const dataToSave = JSON.stringify(points);
+            const blob = new Blob([dataToSave], { type: "application/json" });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = "zona_restriccion_oruro.json";
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+
+        function importZone(input) {
+            const file = input.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const points = JSON.parse(e.target.result);
+                    if (Array.isArray(points) && points.length >= 3) {
+                        localStorage.setItem(STORAGE_KEY, JSON.stringify(points));
+                        createFinalPolygon(points, "Zona CARGADA DE ARCHIVO");
+                        updateBadge(true);
+                        alert("Zona cargada correctamente.");
+                    } else {
+                        alert("El archivo no contiene un formato de zona válido.");
+                    }
+                } catch (err) {
+                    alert("Error al leer el archivo JSON.");
+                }
+            };
+            reader.readAsText(file);
+            input.value = '';
+        }
+
+        // =========================================================================
+        // 5. LÓGICA DE DIBUJO
+        // =========================================================================
+
+        function startDrawing() {
+            isDrawing = true;
+            drawPoints = [];
+            
+            if (currentPolygon) map.removeLayer(currentPolygon);
+            clearDrawHelpers();
+
+            document.getElementById('btnDraw').classList.add('hidden');
+            document.getElementById('btnLocate').classList.add('hidden'); // Ocultar Ubicar mientras dibuja
+            document.getElementById('btnFinish').classList.remove('hidden');
+            document.getElementById('btnReset').classList.add('hidden');
+            document.getElementById('backupControls').classList.add('opacity-50', 'pointer-events-none');
+            document.getElementById('drawInstructions').classList.remove('hidden');
+            document.getElementById('zoneStatus').textContent = "Modo Dibujo: Marcando nuevos límites...";
+            
+            document.getElementById('map').style.cursor = "crosshair";
+        }
+
+        function onMapClick(e) {
+            if (!isDrawing) return;
+
+            const latlng = e.latlng;
+            drawPoints.push(latlng);
+
+            const marker = L.circleMarker(latlng, {
+                radius: 5, color: '#2563eb', fillColor: '#2563eb', fillOpacity: 1
+            }).addTo(map);
+            drawMarkers.push(marker);
+
+            if (tempLine) {
+                tempLine.setLatLngs(drawPoints);
+            } else {
+                tempLine = L.polyline(drawPoints, { color: '#2563eb', weight: 3, dashArray: '5, 10' }).addTo(map);
+            }
+        }
+
+        function finishDrawing() {
+            if (drawPoints.length < 3) {
+                alert("Necesitas al menos 3 puntos para crear una zona.");
+                return;
+            }
+
+            isDrawing = false;
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(drawPoints));
+            createFinalPolygon(drawPoints, "Zona PERSONALIZADA guardada");
+            updateBadge(true);
+            
+            clearDrawHelpers();
+
+            document.getElementById('btnDraw').classList.remove('hidden');
+            document.getElementById('btnLocate').classList.remove('hidden');
+            document.getElementById('btnFinish').classList.add('hidden');
+            document.getElementById('btnReset').classList.remove('hidden');
+            document.getElementById('backupControls').classList.remove('opacity-50', 'pointer-events-none');
+            document.getElementById('drawInstructions').classList.add('hidden');
+            document.getElementById('map').style.cursor = "default";
+        }
+
+        function restoreOfficialZone() {
+            if (confirm("¿Quieres volver a la Zona Oficial? Se borrará tu dibujo personalizado.")) {
+                isDrawing = false;
+                drawPoints = [];
+                clearDrawHelpers();
+                
+                localStorage.removeItem(STORAGE_KEY);
+                loadDefaultPolygon();
+
+                document.getElementById('btnDraw').classList.remove('hidden');
+                document.getElementById('btnFinish').classList.add('hidden');
+                document.getElementById('btnReset').classList.remove('hidden');
+                document.getElementById('backupControls').classList.remove('opacity-50', 'pointer-events-none');
+                document.getElementById('drawInstructions').classList.add('hidden');
+                document.getElementById('map').style.cursor = "default";
+            }
+        }
+
+        function clearDrawHelpers() {
+            drawMarkers.forEach(m => map.removeLayer(m));
+            if (tempLine) map.removeLayer(tempLine);
+            drawMarkers = [];
+            tempLine = null;
+        }
+
+        function createFinalPolygon(points, statusText) {
+            if (currentPolygon) map.removeLayer(currentPolygon);
+
+            currentPolygon = L.polygon(points, {
+                color: '#9e1b32',
+                fillColor: '#9e1b32',
+                fillOpacity: 0.2,
+                weight: 3
+            }).addTo(map);
+
+            if (points.length > 0) {
+                // AUTO ZOOM: Ajustar vista al polígono con un poco de padding
+                // y limitar el zoom máximo para ver contexto de la ciudad
+                map.fitBounds(currentPolygon.getBounds(), {
+                    padding: [50, 50],
+                    maxZoom: 15
+                });
+            }
+            document.getElementById('zoneStatus').textContent = statusText;
+        }
+
+        // =========================================================================
+        // 6. VERIFICACIÓN DE PLACA
+        // =========================================================================
+        function checkRestriction() {
+            const plate = document.getElementById('plateInput').value;
+            const dayIndex = parseInt(document.getElementById('daySelect').value);
+            const resultBox = document.getElementById('resultBox');
+            
+            if (plate === "") {
+                alert("Por favor, ingresa el último dígito.");
+                return;
+            }
+
+            const digit = parseInt(plate);
+            const restrictedDigits = RESTRICTION_RULES[dayIndex];
+            
+            resultBox.classList.remove('hidden', 'scale-95');
+            resultBox.classList.add('scale-100');
+            resultBox.className = "mt-6 p-4 rounded-lg text-center transition-all duration-300 transform scale-100 border-2";
+
+            const isRestricted = restrictedDigits.includes(digit);
+            const isWeekend = (dayIndex === 0 || dayIndex === 6);
+
+            const iconContainer = document.getElementById('iconContainer');
+            const resultTitle = document.getElementById('resultTitle');
+            const resultDesc = document.getElementById('resultDesc');
+
+            if (isRestricted) {
+                resultBox.classList.add('bg-red-100', 'border-red-400', 'text-red-800');
+                resultBox.classList.remove('bg-green-100', 'border-green-400', 'text-green-800');
+                iconContainer.innerHTML = '<i class="fas fa-ban text-red-600"></i>';
+                resultTitle.textContent = "NO PUEDE CIRCULAR";
+                resultDesc.textContent = `Placas terminadas en ${digit} restringidas los ${DAY_NAMES[dayIndex]}.`;
+            } else {
+                resultBox.classList.add('bg-green-100', 'border-green-400', 'text-green-800');
+                resultBox.classList.remove('bg-red-100', 'border-red-400', 'text-red-800');
+                iconContainer.innerHTML = '<i class="fas fa-check-circle text-green-600"></i>';
+                resultTitle.textContent = "PUEDE CIRCULAR";
+                if (isWeekend) resultDesc.textContent = "Fin de semana: libre circulación.";
+                else resultDesc.textContent = `Hoy circulan placas terminadas en ${digit}.`;
+            }
+        }
+    </script>
+</body>
+</html>
